@@ -99,7 +99,7 @@ jobs:
           import android.text.StaticLayout
           import android.text.TextPaint
           import android.text.TextUtils
-          import android.text.style.StyleSpan
+          import android.text.style.TypefaceSpan
           import java.io.File
           import java.util.Locale
 
@@ -142,6 +142,16 @@ jobs:
           object BillRenderer {
               const val W = 595
               const val H = 842
+              private var REGTF: Typeface = Typeface.SERIF
+              private var BOLDTF: Typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+              private fun loadFonts(ctx: Context) {
+                  try {
+                      REGTF = Typeface.createFromAsset(ctx.assets, "fonts/LiberationSerif-Regular.ttf")
+                      BOLDTF = Typeface.createFromAsset(ctx.assets, "fonts/LiberationSerif-Bold.ttf")
+                  } catch (e: Exception) {
+                      REGTF = Typeface.SERIF; BOLDTF = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                  }
+              }
               private val NAVY = Color.parseColor("#1F3A5F")
               private val LBL = Color.parseColor("#EEF2F7")
               private val BRD = Color.parseColor("#D5DCE5")
@@ -150,7 +160,7 @@ jobs:
               private fun tp(size: Float, bold: Boolean = false, col: Int = Color.BLACK) =
                   TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                       textSize = size; this.color = col
-                      typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                      typeface = if (bold) BOLDTF else REGTF
                   }
 
               private fun para(c: Canvas, s: CharSequence, x: Float, y: Float, w: Int, p: TextPaint,
@@ -184,7 +194,7 @@ jobs:
                               val v = when (key) { "co" -> f["co"]; "work" -> f["work"]; "done" -> f["done"]; else -> null }
                               if (v != null) {
                                   val st = sb.length; sb.append(v)
-                                  if (key == "done") sb.setSpan(StyleSpan(Typeface.BOLD), st, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                                  if (key == "done") sb.setSpan(TypefaceSpan(BOLDTF), st, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                                   i = e + 1; continue
                               }
                           }
@@ -195,6 +205,7 @@ jobs:
               }
 
               fun draw(c: Canvas, ctx: Context, f: Map<String, String>) {
+                  loadFonts(ctx)
                   c.drawColor(Color.WHITE)
                   val L = 60f; val CW = 475
                   val bg = img(ctx, "bg.jpg")
@@ -206,17 +217,17 @@ jobs:
                   } else {
                       val logo = img(ctx, "logo.png")
                       if (logo != null) fit(c, logo, L, 36f, 54f, 54f)
-                      para(c, co.uppercase(), L, 44f, CW, tp(26f, true, NAVY), Layout.Alignment.ALIGN_CENTER, 1)
-                      para(c, (f["sub"] ?: "").uppercase(), L, 82f, CW, tp(9.5f, false, GRAYT), Layout.Alignment.ALIGN_CENTER, 1)
+                      para(c, co.uppercase(), L, 44f, CW, tp(27.0f, true, NAVY), Layout.Alignment.ALIGN_CENTER, 1)
+                      para(c, (f["sub"] ?: "").uppercase(), L, 82f, CW, tp(10.5f, false, GRAYT), Layout.Alignment.ALIGN_CENTER, 1)
                       c.drawRect(L, 100f, L + CW, 103.5f, Paint().apply { color = NAVY })
                       c.drawLine(L, H - 48f, L + CW, H - 48f, Paint().apply { color = BRD; strokeWidth = 1f })
-                      para(c, co, L, H - 38f, CW, tp(9f, false, GRAYT), Layout.Alignment.ALIGN_CENTER, 1)
+                      para(c, co, L, H - 38f, CW, tp(10.0f, false, GRAYT), Layout.Alignment.ALIGN_CENTER, 1)
                       top = 126f
                   }
                   val tx = L + 7; val tw = CW - 14
                   var y = top
-                  val body = tp(11f)
-                  y += para(c, "To", tx, y, tw, tp(11.5f, true)) + 2
+                  val body = tp(12.0f)
+                  y += para(c, "To", tx, y, tw, tp(12.5f, true)) + 2
                   y += para(c, f["client"] ?: "", tx, y, tw, body, maxLines = 2) + 1
                   val ad = f["clientAddr"] ?: ""
                   if (ad.isNotEmpty()) y += para(c, "Address: $ad", tx, y, tw, body, maxLines = 3)
@@ -231,20 +242,20 @@ jobs:
                       c.drawRect(L, ry, L + lw, ry + rh, Paint().apply { color = LBL })
                       c.drawRect(L, ry, L + CW, ry + rh, bp)
                       c.drawLine(L + lw, ry, L + lw, ry + rh, bp)
-                      para(c, r.first, L + 10, ry + 6.5f, lw.toInt() - 14, tp(10.5f, true), maxLines = 1)
-                      para(c, r.second ?: "", L + lw + 10, ry + 6.5f, CW - lw.toInt() - 18, tp(10.5f), maxLines = 1)
+                      para(c, r.first, L + 10, ry + 6.5f, lw.toInt() - 14, tp(11.5f, true), maxLines = 1)
+                      para(c, r.second ?: "", L + lw + 10, ry + 6.5f, CW - lw.toInt() - 18, tp(11.5f), maxLines = 1)
                   }
                   y += rows.size * rh + 16
 
                   val subject = f["subject"] ?: ""
-                  if (subject.isNotEmpty()) y += para(c, "Subject: $subject", tx, y, tw, tp(13.5f, true, NAVY), maxLines = 2) + 12
+                  if (subject.isNotEmpty()) y += para(c, "Subject: $subject", tx, y, tw, tp(14.5f, true, NAVY), maxLines = 2) + 12
                   y += para(c, "Dear Sir,", tx, y, tw, body) + 7
                   val b1 = f["b1"] ?: ""
                   if (b1.isNotEmpty()) y += para(c, fill(b1, f), tx, y, tw, body) + 7
                   val loc = f["location"] ?: ""
                   if (loc.isNotEmpty()) {
                       val sb = SpannableStringBuilder("Survey Location: ")
-                      sb.setSpan(StyleSpan(Typeface.BOLD), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                      sb.setSpan(TypefaceSpan(BOLDTF), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                       sb.append(loc)
                       y += para(c, sb, tx, y, tw, body) + 7
                   }
@@ -264,10 +275,10 @@ jobs:
                   c.drawRect(L, y, L + CW, y + 63, bp)
                   c.drawLine(L, y + 33, L + CW, y + 33, bp)
                   c.drawLine(L + 125, y, L + 125, y + 63, bp)
-                  para(c, "BILL AMOUNT", L + 10, y + 10, 110, tp(10.5f, true, Color.WHITE), maxLines = 1)
-                  para(c, "$cur $aStr/-", L + 135, y + 8, CW - 145, tp(16f, true, NAVY), maxLines = 1)
-                  para(c, "In Words", L + 10, y + 42, 110, tp(10.5f, true), maxLines = 1)
-                  para(c, Words.taka(a) + ".", L + 135, y + 42, CW - 145, tp(10.5f), maxLines = 1)
+                  para(c, "BILL AMOUNT", L + 10, y + 10, 110, tp(11.5f, true, Color.WHITE), maxLines = 1)
+                  para(c, "$cur $aStr/-", L + 135, y + 8, CW - 145, tp(17.0f, true, NAVY), maxLines = 1)
+                  para(c, "In Words", L + 10, y + 42, 110, tp(11.5f, true), maxLines = 1)
+                  para(c, Words.taka(a) + ".", L + 135, y + 42, CW - 145, tp(11.5f), maxLines = 1)
                   y += 63 + 18
 
                   for (k in listOf("b4", "b5")) {
@@ -275,15 +286,15 @@ jobs:
                       if (t.isNotEmpty()) y += para(c, fill(t, f), tx, y, tw, body) + 7
                   }
                   y += 22
-                  para(c, "For $co", tx, y, 330, tp(11.5f, true), maxLines = 1)
+                  para(c, "For $co", tx, y, 330, tp(12.5f, true), maxLines = 1)
                   c.drawLine(tx, y + 17, tx + 210, y + 17, Paint().apply { color = Color.GRAY; strokeWidth = 1f })
                   val sg = img(ctx, "sign.png")
                   if (sg != null) fit(c, sg, tx, y + 21, 170f, 48f)
                   var sy = y + 72
                   sy += para(c, "Authorized Signature", tx, sy, 300, body, maxLines = 1) + 1
                   val nm = f["signName"] ?: ""; val tl = f["signTitle"] ?: ""
-                  if (nm.isNotEmpty()) sy += para(c, nm, tx, sy, 300, tp(11f, true), maxLines = 1)
-                  if (tl.isNotEmpty()) para(c, tl, tx, sy, 300, tp(10f, false, Color.DKGRAY), maxLines = 1)
+                  if (nm.isNotEmpty()) sy += para(c, nm, tx, sy, 300, tp(12.0f, true), maxLines = 1)
+                  if (tl.isNotEmpty()) para(c, tl, tx, sy, 300, tp(11.0f, false, Color.DKGRAY), maxLines = 1)
               }
           }
           KTEOF
@@ -645,6 +656,16 @@ jobs:
               <path android:strokeColor="#FFFFFF" android:strokeWidth="3.5" android:fillColor="#00000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M65,76 L70,81 L79,71"/>
           </vector>
           KTEOF
+      - name: Add Times-style font
+        run: |
+          sudo apt-get update -y || true
+          sudo apt-get install -y fonts-liberation || true
+          mkdir -p proj/app/src/main/assets/fonts
+          for n in Regular Bold; do
+            f=$(find /usr/share/fonts -name "LiberationSerif-$n.ttf" | head -1)
+            if [ -n "$f" ]; then cp "$f" proj/app/src/main/assets/fonts/; else echo "font $n not found"; fi
+          done
+          ls proj/app/src/main/assets/fonts
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
