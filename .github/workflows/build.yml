@@ -1,0 +1,627 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Create project files
+        run: |
+          mkdir -p proj && cd proj
+          mkdir -p $(dirname build.gradle.kts)
+          cat > build.gradle.kts <<'KTEOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          KTEOF
+          mkdir -p $(dirname gradle.properties)
+          cat > gradle.properties <<'KTEOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          KTEOF
+          mkdir -p $(dirname settings.gradle.kts)
+          cat > settings.gradle.kts <<'KTEOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "SmartBillMaker"
+          include(":app")
+          KTEOF
+          mkdir -p $(dirname app/build.gradle.kts)
+          cat > app/build.gradle.kts <<'KTEOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.smartbill.maker"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.smartbill.maker"
+                  minSdk = 29
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+          }
+          KTEOF
+          mkdir -p $(dirname app/src/main/AndroidManifest.xml)
+          cat > app/src/main/AndroidManifest.xml <<'KTEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:label="@string/app_name"
+                  android:theme="@style/AppTheme">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          KTEOF
+          mkdir -p $(dirname app/src/main/java/com/smartbill/maker/BillRenderer.kt)
+          cat > app/src/main/java/com/smartbill/maker/BillRenderer.kt <<'KTEOF'
+          package com.smartbill.maker
+
+          import android.content.Context
+          import android.graphics.*
+          import android.text.Layout
+          import android.text.SpannableStringBuilder
+          import android.text.Spanned
+          import android.text.StaticLayout
+          import android.text.TextPaint
+          import android.text.TextUtils
+          import android.text.style.StyleSpan
+          import java.io.File
+          import java.util.Locale
+
+          fun num(s: String?): Double = s?.replace(",", "")?.trim()?.toDoubleOrNull() ?: 0.0
+          fun money(d: Double): String = String.format(Locale.US, "%,.2f", d)
+
+          object Words {
+              private val ones = arrayOf("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+                  "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen")
+              private val tens = arrayOf("", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety")
+              private fun below1000(n: Int): String {
+                  val sb = StringBuilder(); var x = n
+                  if (x >= 100) { sb.append(ones[x / 100]).append(" Hundred "); x %= 100 }
+                  if (x >= 20) { sb.append(tens[x / 10]).append(" "); x %= 10 }
+                  if (x > 0) sb.append(ones[x]).append(" ")
+                  return sb.toString()
+              }
+              private fun of(n0: Long): String {
+                  if (n0 == 0L) return "Zero"
+                  var n = n0; val sb = StringBuilder()
+                  val cr = n / 10000000; n %= 10000000
+                  val lk = n / 100000; n %= 100000
+                  val th = n / 1000; n %= 1000
+                  if (cr > 0) sb.append(of(cr)).append(" Crore ")
+                  if (lk > 0) sb.append(below1000(lk.toInt())).append("Lakh ")
+                  if (th > 0) sb.append(below1000(th.toInt())).append("Thousand ")
+                  sb.append(below1000(n.toInt()))
+                  return sb.toString().trim()
+              }
+              fun taka(total: Double): String {
+                  val t = Math.round(total * 100)
+                  if (t <= 0) return "Zero Taka Only"
+                  val tk = t / 100; val ps = t % 100
+                  var s = (if (tk > 0) of(tk) else "Zero") + " Taka"
+                  if (ps > 0) s += " and " + of(ps) + " Paisa"
+                  return "$s Only"
+              }
+          }
+
+          object BillRenderer {
+              const val W = 595
+              const val H = 842
+              private val NAVY = Color.parseColor("#1F3A5F")
+              private val LBL = Color.parseColor("#EEF2F7")
+              private val BRD = Color.parseColor("#D5DCE5")
+              private val GRAYT = Color.parseColor("#6B7A8C")
+
+              private fun tp(size: Float, bold: Boolean = false, col: Int = Color.BLACK) =
+                  TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                      textSize = size; this.color = col
+                      typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                  }
+
+              private fun para(c: Canvas, s: CharSequence, x: Float, y: Float, w: Int, p: TextPaint,
+                               al: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL, maxLines: Int = 50): Float {
+                  if (s.isEmpty()) return 0f
+                  val l = StaticLayout.Builder.obtain(s, 0, s.length, p, w).setAlignment(al)
+                      .setLineSpacing(0f, 1.12f)
+                      .setMaxLines(maxLines).setEllipsize(TextUtils.TruncateAt.END).build()
+                  c.save(); c.translate(x, y); l.draw(c); c.restore()
+                  return l.height.toFloat()
+              }
+
+              private fun img(ctx: Context, name: String): Bitmap? {
+                  val f = File(ctx.filesDir, name)
+                  return if (f.exists()) try { BitmapFactory.decodeFile(f.path) } catch (e: Exception) { null } else null
+              }
+
+              private fun fit(c: Canvas, b: Bitmap, l: Float, t: Float, w: Float, h: Float) {
+                  val s = minOf(w / b.width, h / b.height)
+                  c.drawBitmap(b, null, RectF(l, t, l + b.width * s, t + b.height * s), Paint(Paint.FILTER_BITMAP_FLAG))
+              }
+
+              private fun fill(s: String, f: Map<String, String>): CharSequence {
+                  val sb = SpannableStringBuilder()
+                  var i = 0
+                  while (i < s.length) {
+                      if (s[i] == '{') {
+                          val e = s.indexOf('}', i)
+                          if (e > i) {
+                              val key = s.substring(i + 1, e)
+                              val v = when (key) { "co" -> f["co"]; "work" -> f["work"]; "done" -> f["done"]; else -> null }
+                              if (v != null) {
+                                  val st = sb.length; sb.append(v)
+                                  if (key == "done") sb.setSpan(StyleSpan(Typeface.BOLD), st, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                                  i = e + 1; continue
+                              }
+                          }
+                      }
+                      sb.append(s[i]); i++
+                  }
+                  return sb
+              }
+
+              fun draw(c: Canvas, ctx: Context, f: Map<String, String>) {
+                  c.drawColor(Color.WHITE)
+                  val L = 60f; val CW = 475
+                  val bg = img(ctx, "bg.jpg")
+                  val co = f["co"] ?: ""
+                  val top: Float
+                  if (bg != null) {
+                      c.drawBitmap(bg, null, RectF(0f, 0f, W.toFloat(), H.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+                      top = f["top"]?.toFloatOrNull() ?: 130f
+                  } else {
+                      val logo = img(ctx, "logo.png")
+                      if (logo != null) fit(c, logo, L, 36f, 54f, 54f)
+                      para(c, co.uppercase(), L, 44f, CW, tp(26f, true, NAVY), Layout.Alignment.ALIGN_CENTER, 1)
+                      para(c, (f["sub"] ?: "").uppercase(), L, 82f, CW, tp(9.5f, false, GRAYT), Layout.Alignment.ALIGN_CENTER, 1)
+                      c.drawRect(L, 100f, L + CW, 103.5f, Paint().apply { color = NAVY })
+                      c.drawLine(L, H - 48f, L + CW, H - 48f, Paint().apply { color = BRD; strokeWidth = 1f })
+                      para(c, co, L, H - 38f, CW, tp(9f, false, GRAYT), Layout.Alignment.ALIGN_CENTER, 1)
+                      top = 126f
+                  }
+                  val tx = L + 7; val tw = CW - 14
+                  var y = top
+                  val body = tp(11f)
+                  y += para(c, "To", tx, y, tw, tp(11.5f, true)) + 2
+                  y += para(c, f["client"] ?: "", tx, y, tw, body, maxLines = 2) + 1
+                  val ad = f["clientAddr"] ?: ""
+                  if (ad.isNotEmpty()) y += para(c, "Address: $ad", tx, y, tw, body, maxLines = 3)
+                  y += 12
+
+                  val rows = listOf("Project Name" to f["project"], "Attention" to f["attention"], "Date" to f["date"],
+                      "Bill No" to f["billNo"], "Reference" to f["ref"]).filter { !it.second.isNullOrEmpty() }
+                  val rh = 25f; val lw = 108f
+                  val bp = Paint().apply { style = Paint.Style.STROKE; color = BRD; strokeWidth = 0.8f }
+                  for ((i, r) in rows.withIndex()) {
+                      val ry = y + i * rh
+                      c.drawRect(L, ry, L + lw, ry + rh, Paint().apply { color = LBL })
+                      c.drawRect(L, ry, L + CW, ry + rh, bp)
+                      c.drawLine(L + lw, ry, L + lw, ry + rh, bp)
+                      para(c, r.first, L + 10, ry + 6.5f, lw.toInt() - 14, tp(10.5f, true), maxLines = 1)
+                      para(c, r.second ?: "", L + lw + 10, ry + 6.5f, CW - lw.toInt() - 18, tp(10.5f), maxLines = 1)
+                  }
+                  y += rows.size * rh + 16
+
+                  val subject = f["subject"] ?: ""
+                  if (subject.isNotEmpty()) y += para(c, "Subject: $subject", tx, y, tw, tp(13.5f, true, NAVY), maxLines = 2) + 12
+                  y += para(c, "Dear Sir,", tx, y, tw, body) + 7
+                  val b1 = f["b1"] ?: ""
+                  if (b1.isNotEmpty()) y += para(c, fill(b1, f), tx, y, tw, body) + 7
+                  val loc = f["location"] ?: ""
+                  if (loc.isNotEmpty()) {
+                      val sb = SpannableStringBuilder("Survey Location: ")
+                      sb.setSpan(StyleSpan(Typeface.BOLD), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                      sb.append(loc)
+                      y += para(c, sb, tx, y, tw, body) + 7
+                  }
+                  for (k in listOf("b2", "b3")) {
+                      val t = f[k] ?: ""
+                      if (t.isNotEmpty()) y += para(c, fill(t, f), tx, y, tw, body) + 7
+                  }
+                  y += 8
+
+                  val a = num(f["amount"])
+                  val cur = (f["cur"] ?: "").ifEmpty { "BDT" }
+                  val aStr = if (a % 1.0 == 0.0) String.format(Locale.US, "%,d", a.toLong()) else money(a)
+                  c.drawRect(L, y, L + 125, y + 33, Paint().apply { color = NAVY })
+                  c.drawRect(L + 125, y, L + CW, y + 33, Paint().apply { color = LBL })
+                  c.drawRect(L, y + 33, L + 125, y + 63, Paint().apply { color = Color.parseColor("#F3F6FA") })
+                  c.drawRect(L + 125, y + 33, L + CW, y + 63, Paint().apply { color = Color.parseColor("#F9FBFD") })
+                  c.drawRect(L, y, L + CW, y + 63, bp)
+                  c.drawLine(L, y + 33, L + CW, y + 33, bp)
+                  c.drawLine(L + 125, y, L + 125, y + 63, bp)
+                  para(c, "BILL AMOUNT", L + 10, y + 10, 110, tp(10.5f, true, Color.WHITE), maxLines = 1)
+                  para(c, "$cur $aStr/-", L + 135, y + 8, CW - 145, tp(16f, true, NAVY), maxLines = 1)
+                  para(c, "In Words", L + 10, y + 42, 110, tp(10.5f, true), maxLines = 1)
+                  para(c, Words.taka(a) + ".", L + 135, y + 42, CW - 145, tp(10.5f), maxLines = 1)
+                  y += 63 + 18
+
+                  for (k in listOf("b4", "b5")) {
+                      val t = f[k] ?: ""
+                      if (t.isNotEmpty()) y += para(c, fill(t, f), tx, y, tw, body) + 7
+                  }
+                  y += 22
+                  para(c, "For $co", tx, y, 330, tp(11.5f, true), maxLines = 1)
+                  c.drawLine(tx, y + 17, tx + 210, y + 17, Paint().apply { color = Color.GRAY; strokeWidth = 1f })
+                  val sg = img(ctx, "sign.png")
+                  if (sg != null) fit(c, sg, tx, y + 21, 140f, 46f)
+                  var sy = y + 72
+                  sy += para(c, "Authorized Signature", tx, sy, 300, body, maxLines = 1) + 1
+                  val nm = f["signName"] ?: ""; val tl = f["signTitle"] ?: ""
+                  if (nm.isNotEmpty()) sy += para(c, nm, tx, sy, 300, tp(11f, true), maxLines = 1)
+                  if (tl.isNotEmpty()) para(c, tl, tx, sy, 300, tp(10f, false, Color.DKGRAY), maxLines = 1)
+              }
+          }
+          KTEOF
+          mkdir -p $(dirname app/src/main/java/com/smartbill/maker/MainActivity.kt)
+          cat > app/src/main/java/com/smartbill/maker/MainActivity.kt <<'KTEOF'
+          package com.smartbill.maker
+
+          import android.content.ContentValues
+          import android.graphics.*
+          import android.graphics.pdf.PdfDocument
+          import android.net.Uri
+          import android.os.Bundle
+          import android.os.Environment
+          import android.provider.MediaStore
+          import android.text.InputType
+          import android.widget.*
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AlertDialog
+          import androidx.appcompat.app.AppCompatActivity
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.File
+          import java.io.FileOutputStream
+          import java.io.OutputStream
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+
+          class MainActivity : AppCompatActivity() {
+              private val fields = linkedMapOf<String, EditText>()
+              private lateinit var root: LinearLayout
+              private var pending = ""
+              private val navy = Color.parseColor("#1F3A5F")
+              private val prefs by lazy { getSharedPreferences("bill", MODE_PRIVATE) }
+              private val picker = registerForActivityResult(ActivityResultContracts.GetContent()) { u ->
+                  if (u != null) importImage(u, pending)
+              }
+
+              private val spec = listOf(
+                  "H|Company / Letterhead",
+                  "co|Company Name", "sub|Subtitle (under company name)",
+                  "top|Top space when using pad (pt, default 130)|n",
+                  "H|Bill To",
+                  "client|Client / Company Name", "clientAddr|Client Address|m", "project|Project Name",
+                  "attention|Attention", "date|Date", "billNo|Bill No (optional)", "ref|Reference (optional)",
+                  "H|Subject & Work",
+                  "subject|Subject", "work|Work Name", "location|Survey / Work Location|m", "done|Completion Date",
+                  "H|Bill Amount",
+                  "amount|Bill Amount|n", "cur|Currency (BDT)",
+                  "H|Letter Text  ({co} {work} {done} fill automatically)",
+                  "b1|Paragraph 1|m", "b2|Paragraph 2|m", "b3|Paragraph 3|m",
+                  "b4|Closing Paragraph 1|m", "b5|Closing Paragraph 2|m",
+                  "H|Authorized Signature",
+                  "signName|Authorized Name", "signTitle|Designation"
+              )
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+              private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+              private fun today() = SimpleDateFormat("dd-MM-yyyy", Locale.US).format(Date())
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val sv = ScrollView(this)
+                  root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(40)) }
+                  sv.addView(root); setContentView(sv)
+                  root.addView(TextView(this).apply {
+                      text = "Smart Bill Maker"; textSize = 24f; setTextColor(navy); setTypeface(null, Typeface.BOLD)
+                  })
+                  header("Images (tap to choose / remove)")
+                  val ir = LinearLayout(this)
+                  ir.addView(imgBtn("Pad / Background", "bg.jpg"), lw())
+                  ir.addView(imgBtn("Logo", "logo.png"), lw())
+                  ir.addView(imgBtn("Signature", "sign.png"), lw())
+                  root.addView(ir)
+                  for (s in spec) {
+                      val p = s.split("|")
+                      if (p[0] == "H") header(p[1]) else addField(p[0], p[1], p.getOrNull(2) ?: "")
+                  }
+                  root.addView(TextView(this).apply { setPadding(0, dp(12), 0, 0) })
+                  val r1 = LinearLayout(this)
+                  r1.addView(btn("Preview") { preview() }, lw())
+                  r1.addView(btn("Save PDF") { exportPdf() }, lw())
+                  r1.addView(btn("Save JPEG") { exportJpg() }, lw())
+                  root.addView(r1)
+                  val r2 = LinearLayout(this)
+                  r2.addView(btn("History") { showHistory() }, lw())
+                  r2.addView(btn("New Bill") { newBill() }, lw())
+                  root.addView(r2)
+                  loadDraft()
+              }
+
+              private fun lw() = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+              private fun btn(t: String, f: () -> Unit) = Button(this).apply { text = t; isAllCaps = false; setOnClickListener { f() } }
+
+              private fun header(t: String) {
+                  root.addView(TextView(this).apply {
+                      text = t; textSize = 15f; setTextColor(Color.WHITE); setBackgroundColor(navy)
+                      setPadding(dp(10), dp(6), dp(10), dp(6))
+                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18); bottomMargin = dp(6) }
+                  })
+              }
+
+              private fun addField(key: String, label: String, kind: String) {
+                  root.addView(TextView(this).apply { text = label; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(6), 0, 0) })
+                  val e = EditText(this)
+                  e.inputType = when (kind) {
+                      "n" -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                      "m" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                      else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                  }
+                  fields[key] = e; root.addView(e)
+              }
+
+              private fun imgBtn(label: String, file: String) = btn(label) {
+                  pending = file
+                  AlertDialog.Builder(this).setTitle(label).setItems(arrayOf("Choose image", "Remove")) { _, i ->
+                      if (i == 0) picker.launch("image/*") else { File(filesDir, file).delete(); toast("Removed") }
+                  }.show()
+              }
+
+              private fun collect(): Map<String, String> = fields.mapValues { it.value.text.toString().trim() }
+
+              // ---------- draft & history ----------
+              private fun draftJson(): JSONObject {
+                  val f = JSONObject(); fields.forEach { (k, v) -> f.put(k, v.text.toString()) }
+                  return JSONObject().put("f", f)
+              }
+
+              private fun applyJson(j: JSONObject) {
+                  val f = j.getJSONObject("f")
+                  fields.forEach { (k, v) -> v.setText(f.optString(k, "")) }
+              }
+
+              private fun setDefaults() {
+                  val d = mapOf(
+                      "co" to "Accurate Land Survey", "sub" to "Digital Topographical Survey Bill", "top" to "130",
+                      "date" to today(), "done" to today(), "cur" to "BDT",
+                      "subject" to "Digital Topographical Survey Bill", "work" to "Digital Topographical Survey",
+                      "b1" to "As per your requisition, the {co} team has successfully completed the {work} work at the following project location:",
+                      "b2" to "The assigned survey work was successfully completed on {done}, in accordance with the agreed requirements and specifications.",
+                      "b3" to "We are pleased to confirm that the survey work has been completed and the corresponding survey report has already been prepared and duly delivered to your representative.",
+                      "b4" to "We kindly request you to arrange payment of the above-mentioned amount against the completed {work} work.",
+                      "b5" to "Thank you for your kind cooperation."
+                  )
+                  d.forEach { (k, v) -> fields[k]?.setText(v) }
+              }
+
+              private fun loadDraft() {
+                  val s = prefs.getString("draft2", null)
+                  if (s != null) { try { applyJson(JSONObject(s)); return } catch (e: Exception) { } }
+                  setDefaults()
+              }
+
+              override fun onPause() {
+                  super.onPause()
+                  prefs.edit().putString("draft2", draftJson().toString()).apply()
+              }
+
+              private fun newBill() {
+                  val n = fields["billNo"]!!.text.toString()
+                  val m = Regex("(\\d+)$").find(n)
+                  if (m != null) {
+                      val v = m.value; val nv = (v.toLong() + 1).toString().padStart(v.length, '0')
+                      fields["billNo"]!!.setText(n.substring(0, m.range.first) + nv)
+                  }
+                  listOf("client", "clientAddr", "project", "attention", "ref", "location", "amount")
+                      .forEach { fields[it]?.setText("") }
+                  fields["date"]?.setText(today()); fields["done"]?.setText(today())
+              }
+
+              private fun saveHistory() {
+                  val cur = draftJson()
+                  val key = collect().let { it["billNo"] + "|" + it["client"] + "|" + it["date"] }
+                  val old = JSONArray(prefs.getString("hist2", "[]"))
+                  val nw = JSONArray()
+                  for (i in 0 until old.length()) {
+                      val f = old.getJSONObject(i).getJSONObject("f")
+                      if (f.optString("billNo") + "|" + f.optString("client") + "|" + f.optString("date") != key) nw.put(old.getJSONObject(i))
+                  }
+                  nw.put(cur)
+                  prefs.edit().putString("hist2", nw.toString()).apply()
+              }
+
+              private fun showHistory() {
+                  val h = JSONArray(prefs.getString("hist2", "[]"))
+                  if (h.length() == 0) { toast("No saved bills yet"); return }
+                  val labels = Array(h.length()) { i ->
+                      val f = h.getJSONObject(h.length() - 1 - i).getJSONObject("f")
+                      "${f.optString("client")}  -  ${f.optString("amount")}  (${f.optString("date")})"
+                  }
+                  AlertDialog.Builder(this).setTitle("Saved bills").setItems(labels) { _, i ->
+                      val idx = h.length() - 1 - i
+                      AlertDialog.Builder(this).setItems(arrayOf("Open / Edit", "Delete")) { _, a ->
+                          if (a == 0) applyJson(h.getJSONObject(idx))
+                          else { h.remove(idx); prefs.edit().putString("hist2", h.toString()).apply(); toast("Deleted") }
+                      }.show()
+                  }.show()
+              }
+
+              // ---------- images ----------
+              private fun importImage(u: Uri, name: String) {
+                  try {
+                      val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                      contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o) }
+                      val limit = if (name == "sign.png") 700 else 2000
+                      var s = 1
+                      while (maxOf(o.outWidth, o.outHeight) / s > limit) s *= 2
+                      var bm = contentResolver.openInputStream(u)?.use {
+                          BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s })
+                      } ?: return
+                      if (name == "sign.png") {
+                          bm = bm.copy(Bitmap.Config.ARGB_8888, true)
+                          val px = IntArray(bm.width * bm.height)
+                          bm.getPixels(px, 0, bm.width, 0, 0, bm.width, bm.height)
+                          for (i in px.indices) {
+                              val c = px[i]
+                              if (Color.red(c) > 190 && Color.green(c) > 190 && Color.blue(c) > 190) px[i] = Color.TRANSPARENT
+                          }
+                          bm.setPixels(px, 0, bm.width, 0, 0, bm.width, bm.height)
+                      }
+                      FileOutputStream(File(filesDir, name)).use {
+                          if (name.endsWith("png")) bm.compress(Bitmap.CompressFormat.PNG, 100, it)
+                          else bm.compress(Bitmap.CompressFormat.JPEG, 92, it)
+                      }
+                      toast("Image added")
+                  } catch (e: Exception) { toast("Could not load image") }
+              }
+
+              // ---------- render / export ----------
+              private fun renderBitmap(f: Map<String, String>): Bitmap {
+                  val b = Bitmap.createBitmap(BillRenderer.W * 2, BillRenderer.H * 2, Bitmap.Config.ARGB_8888)
+                  val c = Canvas(b); c.scale(2f, 2f)
+                  BillRenderer.draw(c, this, f)
+                  return b
+              }
+
+              private fun preview() {
+                  val iv = ImageView(this).apply {
+                      setImageBitmap(renderBitmap(collect())); adjustViewBounds = true; setBackgroundColor(Color.LTGRAY)
+                  }
+                  val sv = ScrollView(this); sv.addView(iv)
+                  AlertDialog.Builder(this).setView(sv).setPositiveButton("Close", null).show()
+              }
+
+              private fun fileBase(f: Map<String, String>): String {
+                  val s = "Bill_" + (f["billNo"] ?: "") + "_" + (f["client"] ?: "")
+                  return s.replace(Regex("[^A-Za-z0-9_\\-]"), "_").take(60)
+              }
+
+              private fun save(name: String, mime: String, pdf: Boolean, write: (OutputStream) -> Unit) {
+                  val v = ContentValues().apply {
+                      put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                      put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                      put(MediaStore.MediaColumns.RELATIVE_PATH,
+                          (if (pdf) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_PICTURES) + "/SmartBillMaker")
+                  }
+                  val coll = if (pdf) MediaStore.Downloads.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                  val uri = contentResolver.insert(coll, v) ?: throw Exception("insert failed")
+                  contentResolver.openOutputStream(uri)?.use(write)
+              }
+
+              private fun exportPdf() {
+                  try {
+                      val f = collect(); val doc = PdfDocument()
+                      val pg = doc.startPage(PdfDocument.PageInfo.Builder(BillRenderer.W, BillRenderer.H, 1).create())
+                      BillRenderer.draw(pg.canvas, this, f)
+                      doc.finishPage(pg)
+                      save(fileBase(f) + ".pdf", "application/pdf", true) { o -> doc.writeTo(o) }
+                      doc.close(); saveHistory()
+                      toast("PDF saved: Downloads/SmartBillMaker")
+                  } catch (e: Exception) { toast("Error: ${e.message}") }
+              }
+
+              private fun exportJpg() {
+                  try {
+                      val f = collect(); val b = renderBitmap(f)
+                      save(fileBase(f) + ".jpg", "image/jpeg", false) { o -> b.compress(Bitmap.CompressFormat.JPEG, 95, o) }
+                      saveHistory()
+                      toast("JPEG saved: Pictures/SmartBillMaker")
+                  } catch (e: Exception) { toast("Error: ${e.message}") }
+              }
+          }
+          KTEOF
+          mkdir -p $(dirname app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml)
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'KTEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_bg"/>
+              <foreground android:drawable="@drawable/ic_fg"/>
+          </adaptive-icon>
+          KTEOF
+          mkdir -p $(dirname app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml)
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml <<'KTEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_bg"/>
+              <foreground android:drawable="@drawable/ic_fg"/>
+          </adaptive-icon>
+          KTEOF
+          mkdir -p $(dirname app/src/main/res/values/colors.xml)
+          cat > app/src/main/res/values/colors.xml <<'KTEOF'
+          <resources><color name="ic_bg">#1E3A8A</color></resources>
+          KTEOF
+          mkdir -p $(dirname app/src/main/res/values/strings.xml)
+          cat > app/src/main/res/values/strings.xml <<'KTEOF'
+          <resources><string name="app_name">Smart Bill Maker</string></resources>
+          KTEOF
+          mkdir -p $(dirname app/src/main/res/values/styles.xml)
+          cat > app/src/main/res/values/styles.xml <<'KTEOF'
+          <resources>
+              <style name="AppTheme" parent="Theme.AppCompat.Light.NoActionBar">
+                  <item name="colorPrimary">#1E3A8A</item>
+                  <item name="colorAccent">#1E3A8A</item>
+              </style>
+          </resources>
+          KTEOF
+          mkdir -p $(dirname app/src/main/res/drawable/ic_fg.xml)
+          cat > app/src/main/res/drawable/ic_fg.xml <<'KTEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#FFFFFF" android:pathData="M33,26 L62,26 L76,40 L76,82 L33,82 Z"/>
+              <path android:fillColor="#BBD0FF" android:pathData="M62,26 L62,40 L76,40 Z"/>
+              <path android:fillColor="#1E3A8A" android:pathData="M39,46 h22 v3 h-22 z"/>
+              <path android:fillColor="#1E3A8A" android:pathData="M39,54 h30 v3 h-30 z"/>
+              <path android:fillColor="#1E3A8A" android:pathData="M39,62 h30 v3 h-30 z"/>
+              <path android:fillColor="#16A34A" android:pathData="M58,76 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0 z"/>
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="3.5" android:fillColor="#00000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M65,76 L70,81 L79,71"/>
+          </vector>
+          KTEOF
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Build debug APK
+        working-directory: proj
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartBillMaker-APK
+          path: proj/app/build/outputs/apk/debug/app-debug.apk
