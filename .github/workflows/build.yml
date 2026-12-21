@@ -107,17 +107,17 @@ jobs:
           fun money(d: Double): String = String.format(Locale.US, "%,.2f", d)
 
           object Words {
-              private val ones = arrayOf("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+              val ones = arrayOf("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
                   "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen")
-              private val tens = arrayOf("", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety")
-              private fun below1000(n: Int): String {
+              val tens = arrayOf("", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety")
+              fun below1000(n: Int): String {
                   val sb = StringBuilder(); var x = n
                   if (x >= 100) { sb.append(ones[x / 100]).append(" Hundred "); x %= 100 }
                   if (x >= 20) { sb.append(tens[x / 10]).append(" "); x %= 10 }
                   if (x > 0) sb.append(ones[x]).append(" ")
                   return sb.toString()
               }
-              private fun of(n0: Long): String {
+              fun of(n0: Long): String {
                   if (n0 == 0L) return "Zero"
                   var n = n0; val sb = StringBuilder()
                   val cr = n / 10000000; n %= 10000000
@@ -142,9 +142,9 @@ jobs:
           object BillRenderer {
               const val W = 595
               const val H = 842
-              private var REGTF: Typeface = Typeface.SERIF
-              private var BOLDTF: Typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-              private fun loadFonts(ctx: Context) {
+              var REGTF: Typeface = Typeface.SERIF
+              var BOLDTF: Typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+              fun loadFonts(ctx: Context) {
                   try {
                       REGTF = Typeface.createFromAsset(ctx.assets, "fonts/LiberationSerif-Regular.ttf")
                       BOLDTF = Typeface.createFromAsset(ctx.assets, "fonts/LiberationSerif-Bold.ttf")
@@ -152,18 +152,18 @@ jobs:
                       REGTF = Typeface.SERIF; BOLDTF = Typeface.create(Typeface.SERIF, Typeface.BOLD)
                   }
               }
-              private val NAVY = Color.parseColor("#1F3A5F")
-              private val LBL = Color.parseColor("#EEF2F7")
-              private val BRD = Color.parseColor("#D5DCE5")
-              private val GRAYT = Color.parseColor("#6B7A8C")
+              val NAVY = Color.parseColor("#1F3A5F")
+              val LBL = Color.parseColor("#EEF2F7")
+              val BRD = Color.parseColor("#D5DCE5")
+              val GRAYT = Color.parseColor("#6B7A8C")
 
-              private fun tp(size: Float, bold: Boolean = false, col: Int = Color.BLACK) =
+              fun tp(size: Float, bold: Boolean = false, col: Int = Color.BLACK) =
                   TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                       textSize = size; this.color = col
                       typeface = if (bold) BOLDTF else REGTF
                   }
 
-              private fun para(c: Canvas, s: CharSequence, x: Float, y: Float, w: Int, p: TextPaint,
+              fun para(c: Canvas, s: CharSequence, x: Float, y: Float, w: Int, p: TextPaint,
                                al: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL, maxLines: Int = 50): Float {
                   if (s.isEmpty()) return 0f
                   val l = StaticLayout.Builder.obtain(s, 0, s.length, p, w).setAlignment(al)
@@ -173,17 +173,17 @@ jobs:
                   return l.height.toFloat()
               }
 
-              private fun img(ctx: Context, name: String): Bitmap? {
+              fun img(ctx: Context, name: String): Bitmap? {
                   val f = File(ctx.filesDir, name)
                   return if (f.exists()) try { BitmapFactory.decodeFile(f.path) } catch (e: Exception) { null } else null
               }
 
-              private fun fit(c: Canvas, b: Bitmap, l: Float, t: Float, w: Float, h: Float) {
+              fun fit(c: Canvas, b: Bitmap, l: Float, t: Float, w: Float, h: Float) {
                   val s = minOf(w / b.width, h / b.height)
                   c.drawBitmap(b, null, RectF(l, t, l + b.width * s, t + b.height * s), Paint(Paint.FILTER_BITMAP_FLAG))
               }
 
-              private fun fill(s: String, f: Map<String, String>): CharSequence {
+              fun fill(s: String, f: Map<String, String>): CharSequence {
                   val sb = SpannableStringBuilder()
                   var i = 0
                   while (i < s.length) {
@@ -249,7 +249,7 @@ jobs:
 
                   val subject = f["subject"] ?: ""
                   if (subject.isNotEmpty()) y += para(c, "Subject: $subject", tx, y, tw, tp(14.5f, true, NAVY), maxLines = 2) + 12
-                  y += para(c, "Dear Sir,", tx, y, tw, body) + 7
+                  y += para(c, (f["dear"] ?: "").ifEmpty { "Dear Sir," }, tx, y, tw, body) + 7
                   val b1 = f["b1"] ?: ""
                   if (b1.isNotEmpty()) y += para(c, fill(b1, f), tx, y, tw, body) + 7
                   val loc = f["location"] ?: ""
@@ -298,6 +298,195 @@ jobs:
               }
           }
           KTEOF
+          mkdir -p $(dirname app/src/main/java/com/smartbill/maker/ConvRenderer.kt)
+          cat > app/src/main/java/com/smartbill/maker/ConvRenderer.kt <<'KTEOF'
+          package com.smartbill.maker
+
+          import android.content.Context
+          import android.graphics.*
+          import android.text.Layout
+          import java.util.Locale
+
+          fun convTotal(f: Map<String, String>): Double = (1..3).sumOf { num(f["r${it}a"]) }
+
+          fun amtStr(d: Double): String =
+              if (d == 0.0) "" else if (d % 1.0 == 0.0) String.format(Locale.US, "%,d", d.toLong()) else money(d)
+
+          object ConvRenderer {
+              private val DARK = Color.parseColor("#2B2B2B")
+              private val GRAYH = Color.parseColor("#C4C4C4")
+
+              private fun dots(c: Canvas, x1: Float, x2: Float, y: Float) {
+                  val p = Paint().apply {
+                      color = Color.DKGRAY; strokeWidth = 1f; style = Paint.Style.STROKE
+                      pathEffect = DashPathEffect(floatArrayOf(1.5f, 3f), 0f)
+                  }
+                  c.drawLine(x1, y, x2, y, p)
+              }
+
+              private fun lv(c: Canvas, label: String, value: String, x1: Float, x2: Float, y: Float) {
+                  val lp = BillRenderer.tp(12f, true)
+                  val lw = lp.measureText(label) + 3
+                  BillRenderer.para(c, label, x1, y, lw.toInt() + 4, lp, maxLines = 1)
+                  dots(c, x1 + lw, x2, y + 15)
+                  BillRenderer.para(c, value, x1 + lw + 3, y, (x2 - x1 - lw - 3).toInt(), BillRenderer.tp(12f), maxLines = 1)
+              }
+
+              fun draw(c: Canvas, ctx: Context, f: Map<String, String>) {
+                  val B = BillRenderer
+                  B.loadFonts(ctx)
+                  c.drawColor(Color.WHITE)
+                  val L = 40f; val R = 555f
+                  val bg = B.img(ctx, "bg.jpg")
+                  val labY: Float
+                  if (bg != null) {
+                      c.drawBitmap(bg, null, RectF(0f, 0f, B.W.toFloat(), B.H.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+                      labY = f["top"]?.toFloatOrNull() ?: 130f
+                  } else {
+                      val logo = B.img(ctx, "logo.png")
+                      var tx = L
+                      if (logo != null) { B.fit(c, logo, L, 30f, 50f, 50f); tx = L + 58 }
+                      B.para(c, f["co"] ?: "", tx, 32f, (320 - tx).toInt(), B.tp(22f, true, DARK), maxLines = 1)
+                      B.para(c, f["tag"] ?: "", tx, 62f, (330 - tx).toInt(), B.tp(10f, true), maxLines = 1)
+                      var ay = 30f
+                      ay += B.para(c, f["coAddr"] ?: "", 345f, ay, 210, B.tp(10f), maxLines = 3) + 3
+                      ay += B.para(c, f["coEmail"] ?: "", 345f, ay, 210, B.tp(10f), maxLines = 1) + 1
+                      B.para(c, f["coWeb"] ?: "", 345f, ay, 210, B.tp(10f), maxLines = 1)
+                      labY = 108f
+                  }
+                  c.drawRoundRect(RectF(330f, labY, R, labY + 28f), 12f, 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = DARK })
+                  B.para(c, "CONVEYANCE BILL", 330f, labY + 6f, 225, B.tp(15f, true, Color.WHITE), Layout.Alignment.ALIGN_CENTER, 1)
+                  B.para(c, "SL:", 338f, labY + 36f, 30, B.tp(12f, true), maxLines = 1)
+                  B.para(c, f["cSl"] ?: "", 368f, labY + 33f, 180, B.tp(15f, true), maxLines = 1)
+
+                  var y = labY + 66f
+                  lv(c, "Name :", f["cName"] ?: "", L, 345f, y)
+                  lv(c, "Designation:", f["cDesig"] ?: "", 355f, R, y)
+                  y += 30f
+                  lv(c, "Client Name :", f["cClient"] ?: "", L, 245f, y)
+                  lv(c, "Project:", f["cProject"] ?: "", 253f, 405f, y)
+                  lv(c, "Mobile:", f["cMobile"] ?: "", 413f, R, y)
+                  y += 38f
+
+                  val cx = floatArrayOf(40f, 110f, 210f, 310f, 435f, 495f, 555f)
+                  val heads = listOf("Date", "From", "To", "Purpose", "Transport", "Taka")
+                  val hh = 24f; val rh = 36f
+                  c.drawRect(L, y, R, y + hh, Paint().apply { color = GRAYH })
+                  for (i in 0..5) B.para(c, heads[i], cx[i] + 2, y + 5.5f, (cx[i + 1] - cx[i] - 4).toInt(), B.tp(12f, false), Layout.Alignment.ALIGN_CENTER, 1)
+                  val tb = y + hh + 3 * rh
+                  val lp = Paint().apply { color = Color.BLACK; strokeWidth = 0.9f; style = Paint.Style.STROKE }
+                  c.drawRect(L, y, R, tb, lp)
+                  for (x in cx) c.drawLine(x, y, x, tb, lp)
+                  for (r in 0..3) c.drawLine(L, y + hh + r * rh, R, y + hh + r * rh, lp)
+                  val keys = listOf("d", "f", "t", "p", "r", "a")
+                  for (r in 1..3) {
+                      val ry = y + hh + (r - 1) * rh + 5f
+                      for (i in 0..5) {
+                          val v0 = f["r$r${keys[i]}"] ?: ""
+                          val v = if (i == 5) amtStr(num(v0)) else v0
+                          val al = if (i == 5) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
+                          B.para(c, v, cx[i] + 4, ry, (cx[i + 1] - cx[i] - 8).toInt(), B.tp(11f), al, 2)
+                      }
+                  }
+                  val total = convTotal(f)
+                  c.drawRect(cx[4], tb, R, tb + 28f, lp)
+                  c.drawLine(cx[5], tb, cx[5], tb + 28f, lp)
+                  B.para(c, "Total", cx[4], tb + 6f, (cx[5] - cx[4]).toInt(), B.tp(12f, true), Layout.Alignment.ALIGN_CENTER, 1)
+                  B.para(c, amtStr(total), cx[5] + 4, tb + 6f, (R - cx[5] - 8).toInt(), B.tp(12f, true), Layout.Alignment.ALIGN_OPPOSITE, 1)
+
+                  val wy = tb + 28f + 20f
+                  lv(c, "(in word) :", if (total > 0) Words.taka(total) + "." else "", L, R, wy)
+
+                  val ys = wy + 95f
+                  val xs = floatArrayOf(40f, 227f, 415f)
+                  val labels = listOf("Signature", "Checked by", "Approved by")
+                  val names = listOf(f["cSignName"] ?: "", f["cCheck"] ?: "", f["cAppr"] ?: "")
+                  val sg = B.img(ctx, "sign.png")
+                  if (sg != null) B.fit(c, sg, xs[0] + 2, ys - 54f, 150f, 50f)
+                  for (i in 0..2) {
+                      c.drawLine(xs[i], ys, xs[i] + 140f, ys, Paint().apply { color = Color.BLACK; strokeWidth = 0.9f })
+                      val h = B.para(c, labels[i], xs[i], ys + 4f, 140, B.tp(12f), Layout.Alignment.ALIGN_CENTER, 1)
+                      B.para(c, names[i], xs[i], ys + 4f + h, 140, B.tp(10.5f, true), Layout.Alignment.ALIGN_CENTER, 1)
+                  }
+              }
+          }
+          KTEOF
+          mkdir -p $(dirname app/src/main/java/com/smartbill/maker/LetterWriter.kt)
+          cat > app/src/main/java/com/smartbill/maker/LetterWriter.kt <<'KTEOF'
+          package com.smartbill.maker
+
+          object LetterWriter {
+              fun work(subject: String): String {
+                  val w = subject.replace(Regex("(?i)\\b(bill|invoice)\\b"), "").replace(Regex("\\s+"), " ").trim()
+                  return if (w.isEmpty()) subject.trim() else w
+              }
+
+              private fun has(s: String, vararg k: String) = k.any { s.contains(it) }
+
+              private fun m(a: String, b: String, c: String, d: String, e: String) =
+                  mapOf("b1" to a, "b2" to b, "b3" to c, "b4" to d, "b5" to e)
+
+              fun write(subject: String): Map<String, String> {
+                  val s = subject.lowercase()
+                  val w = work(subject)
+                  val thanks = "Thank you for your kind cooperation."
+                  val pay = "We kindly request you to arrange payment of the above-mentioned amount against the completed $w work."
+                  return when {
+                      has(s, "advance", "অগ্রিম") -> m(
+                          "With reference to your work order, we are pleased to submit the advance bill for the $w work to be carried out at the following project location:",
+                          "As per the agreed terms and conditions, an advance payment is required to mobilize our team and commence the work.",
+                          "We assure you that the work will be started promptly after receiving the advance payment and will be completed within the agreed time.",
+                          "You are kindly requested to arrange the above-mentioned advance amount at your earliest convenience.",
+                          thanks)
+                      has(s, "final", "চূড়ান্ত") -> m(
+                          "We are pleased to submit the final bill for the $w work carried out for your project at the following location:",
+                          "The entire work was completed on {done}, and all deliverables have been handed over in accordance with the agreed scope and specifications.",
+                          "This bill covers the remaining balance after adjustment of the payments received so far.",
+                          "We kindly request you to arrange payment of the above-mentioned amount to settle the account for the $w work.",
+                          thanks)
+                      has(s, "conveyance", "transport", "যাতায়াত") -> m(
+                          "Please find herewith the conveyance bill related to the $w work for your project at the following location:",
+                          "The expenses were incurred by our team members during the course of the work, as per the attached details.",
+                          "All amounts mentioned are actual and have been recorded with the date, route and purpose of each trip.",
+                          "We kindly request you to arrange reimbursement of the above-mentioned amount at your earliest convenience.",
+                          thanks)
+                      has(s, "quotation", "offer", "proposal", "কোটেশন") -> m(
+                          "Thank you for giving us the opportunity to submit our quotation for the $w work at the following location:",
+                          "Our quoted amount is based on the scope of work discussed with you and includes manpower, equipment and reporting.",
+                          "This quotation is valid for 15 days from the date of issue. Rates and terms may be revised thereafter.",
+                          "We would be glad to proceed with the work upon receiving your confirmation.",
+                          "We look forward to working with you.")
+                      has(s, "reminder", "outstanding", "due", "overdue", "বকেয়া") -> m(
+                          "This is a gentle reminder regarding the outstanding payment for the $w work completed for your project at the following location:",
+                          "Our records show that the payment against our previous bill is still pending, although the work has been completed and delivered.",
+                          "We kindly request you to review the matter and arrange the payment at your earliest convenience.",
+                          "Please disregard this reminder if the payment has already been made.",
+                          thanks)
+                      has(s, "survey", "সার্ভে") -> m(
+                          "As per your requisition, the {co} team has successfully completed the $w work at the following project location:",
+                          "The assigned survey work was successfully completed on {done}, in accordance with the agreed requirements and specifications.",
+                          "We are pleased to confirm that the survey work has been completed and the corresponding survey report has already been prepared and duly delivered to your representative.",
+                          pay, thanks)
+                      has(s, "design", "drawing", "plan", "layout", "map", "নকশা") -> m(
+                          "We are pleased to inform you that the $w work for your project at the following location has been completed by our team:",
+                          "The work was finished on {done}, and the final drawings and documents have been prepared according to your requirements.",
+                          "All related files have been delivered to your representative for your review and approval.",
+                          pay, thanks)
+                      has(s, "construction", "building", "civil", "completion") -> m(
+                          "We are pleased to inform you that the $w work at the following project location has been successfully completed by our team:",
+                          "The work was completed on {done} in accordance with the approved drawings, specifications and quality standards.",
+                          "The completed work has been inspected and handed over to your representative.",
+                          pay, thanks)
+                      else -> m(
+                          "With reference to your requisition, we are submitting the bill for the $w work at the following project location:",
+                          "The work was carried out and completed on {done}, as per the agreed requirements.",
+                          "All related documents and deliverables have been duly provided to your representative.",
+                          "We kindly request you to arrange payment of the above-mentioned amount against the $w work.",
+                          thanks)
+                  }
+              }
+          }
+          KTEOF
           mkdir -p $(dirname app/src/main/java/com/smartbill/maker/MainActivity.kt)
           cat > app/src/main/java/com/smartbill/maker/MainActivity.kt <<'KTEOF'
           package com.smartbill.maker
@@ -309,7 +498,10 @@ jobs:
           import android.os.Bundle
           import android.os.Environment
           import android.provider.MediaStore
+          import android.text.Editable
           import android.text.InputType
+          import android.text.TextWatcher
+          import android.view.View
           import android.widget.*
           import androidx.activity.result.contract.ActivityResultContracts
           import androidx.appcompat.app.AlertDialog
@@ -325,87 +517,159 @@ jobs:
 
           class MainActivity : AppCompatActivity() {
               private val fields = linkedMapOf<String, EditText>()
+              private val groups = mutableMapOf<String, MutableList<View>>()
+              private var group = "all"
               private lateinit var root: LinearLayout
+              private lateinit var scroll: ScrollView
+              private lateinit var modeBtns: List<Button>
               private var pending = ""
+              private var mode = 0
+              private var programmatic = false
+              private var bEdited = false
+              private var autoChk: CheckBox? = null
               private val navy = Color.parseColor("#1F3A5F")
               private val prefs by lazy { getSharedPreferences("bill", MODE_PRIVATE) }
               private val picker = registerForActivityResult(ActivityResultContracts.GetContent()) { u ->
                   if (u != null) importImage(u, pending)
               }
 
-              private val spec = listOf(
-                  "H|Company / Letterhead",
-                  "co|Company Name", "sub|Subtitle (under company name)",
-                  "top|Top space when using pad (pt, default 130)|n",
-                  "H|Bill To",
-                  "client|Client / Company Name", "clientAddr|Client Address|m", "project|Project Name",
-                  "attention|Attention", "date|Date", "billNo|Bill No (optional)", "ref|Reference (optional)",
-                  "H|Subject & Work",
-                  "subject|Subject", "work|Work Name", "location|Survey / Work Location|m", "done|Completion Date",
-                  "H|Bill Amount",
-                  "amount|Bill Amount|n", "cur|Currency (BDT)",
-                  "H|Letter Text  ({co} {work} {done} fill automatically)",
-                  "b1|Paragraph 1|m", "b2|Paragraph 2|m", "b3|Paragraph 3|m",
-                  "b4|Closing Paragraph 1|m", "b5|Closing Paragraph 2|m",
-                  "H|Authorized Signature",
-                  "signName|Authorized Name", "signTitle|Designation"
-              )
+              private fun buildSpec(): List<String> {
+                  val s = mutableListOf(
+                      "G|all", "H|Company / Letterhead",
+                      "co|Company Name", "tag|Tagline (shown on Conveyance header)", "coAddr|Company Address|m",
+                      "coEmail|Email", "coWeb|Website", "top|Top space when using pad (pt, default 130)|n",
+                      "G|letter", "H|Letter Header", "sub|Subtitle (under company name)",
+                      "H|Bill To", "client|Client / Company Name", "clientAddr|Client Address|m", "project|Project Name",
+                      "attention|Attention", "date|Date", "billNo|Bill No (optional)", "ref|Reference (optional)",
+                      "H|Subject & Work", "subject|Subject (letter text is written from this)", "work|Work Name",
+                      "location|Survey / Work Location|m", "done|Completion Date",
+                      "H|Bill Amount", "amount|Bill Amount|n", "cur|Currency (BDT)",
+                      "H|Letter Text", "AUTO|x", "dear|Salutation (e.g. Dear Sir / Madam,)",
+                      "b1|Paragraph 1|m", "b2|Paragraph 2|m", "b3|Paragraph 3|m",
+                      "b4|Closing Paragraph 1|m", "b5|Closing Paragraph 2|m",
+                      "H|Authorized Signature", "signName|Authorized Name", "signTitle|Designation",
+                      "G|conv", "H|Conveyance Bill", "cSl|SL No", "cName|Name", "cDesig|Designation",
+                      "cClient|Client Name", "cProject|Project", "cMobile|Mobile|p"
+                  )
+                  for (i in 1..3) {
+                      s.addAll(listOf("H|Money Row $i", "r${i}d|Date", "r${i}f|From", "r${i}t|To",
+                          "r${i}p|Purpose", "r${i}r|Transport", "r${i}a|Taka|n"))
+                  }
+                  s.addAll(listOf("H|Signatures", "cSignName|Name under Signature (optional)",
+                      "cCheck|Checked by (name, optional)", "cAppr|Approved by (name, optional)"))
+                  return s
+              }
 
               private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
               private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
               private fun today() = SimpleDateFormat("dd-MM-yyyy", Locale.US).format(Date())
+              private fun lw() = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+              private fun btn(t: String, f: () -> Unit) = Button(this).apply { text = t; isAllCaps = false; setOnClickListener { f() } }
+              private fun reg(v: View) { groups.getOrPut(group) { mutableListOf() }.add(v); root.addView(v) }
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  val sv = ScrollView(this)
+                  scroll = ScrollView(this)
                   root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(40)) }
-                  sv.addView(root); setContentView(sv)
+                  scroll.addView(root); setContentView(scroll)
                   root.addView(TextView(this).apply {
                       text = "Smart Bill Maker"; textSize = 24f; setTextColor(navy); setTypeface(null, Typeface.BOLD)
                   })
+                  val mr = LinearLayout(this)
+                  modeBtns = listOf(
+                      btn("Letter Bill") { setMode(0); scroll.scrollTo(0, 0) },
+                      btn("Conveyance Bill") { setMode(1); scroll.scrollTo(0, 0) }
+                  )
+                  modeBtns.forEach { mr.addView(it, lw()) }
+                  root.addView(mr)
+
+                  group = "all"
                   header("Images (tap to choose / remove)")
                   val ir = LinearLayout(this)
                   ir.addView(imgBtn("Pad / Background", "bg.jpg"), lw())
                   ir.addView(imgBtn("Logo", "logo.png"), lw())
                   ir.addView(imgBtn("Signature", "sign.png"), lw())
-                  root.addView(ir)
-                  for (s in spec) {
+                  reg(ir)
+                  for (s in buildSpec()) {
                       val p = s.split("|")
-                      if (p[0] == "H") header(p[1]) else addField(p[0], p[1], p.getOrNull(2) ?: "")
+                      when (p[0]) {
+                          "G" -> group = p[1]
+                          "H" -> header(p[1])
+                          "AUTO" -> buildAuto()
+                          else -> addField(p[0], p[1], p.getOrNull(2) ?: "")
+                      }
                   }
-                  root.addView(TextView(this).apply { setPadding(0, dp(12), 0, 0) })
+                  group = "all"
+                  reg(TextView(this).apply { setPadding(0, dp(12), 0, 0) })
                   val r1 = LinearLayout(this)
                   r1.addView(btn("Preview") { preview() }, lw())
                   r1.addView(btn("Save PDF") { exportPdf() }, lw())
                   r1.addView(btn("Save JPEG") { exportJpg() }, lw())
-                  root.addView(r1)
+                  reg(r1)
                   val r2 = LinearLayout(this)
                   r2.addView(btn("History") { showHistory() }, lw())
                   r2.addView(btn("New Bill") { newBill() }, lw())
-                  root.addView(r2)
+                  reg(r2)
                   loadDraft()
               }
 
-              private fun lw() = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-              private fun btn(t: String, f: () -> Unit) = Button(this).apply { text = t; isAllCaps = false; setOnClickListener { f() } }
+              private fun setMode(m: Int) {
+                  mode = m
+                  groups.forEach { (g, l) ->
+                      val vis = g == "all" || (g == "letter" && m == 0) || (g == "conv" && m == 1)
+                      l.forEach { it.visibility = if (vis) View.VISIBLE else View.GONE }
+                  }
+                  modeBtns[0].alpha = if (m == 0) 1f else 0.45f
+                  modeBtns[1].alpha = if (m == 1) 1f else 0.45f
+              }
 
               private fun header(t: String) {
-                  root.addView(TextView(this).apply {
+                  reg(TextView(this).apply {
                       text = t; textSize = 15f; setTextColor(Color.WHITE); setBackgroundColor(navy)
                       setPadding(dp(10), dp(6), dp(10), dp(6))
                       layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18); bottomMargin = dp(6) }
                   })
               }
 
+              private fun buildAuto() {
+                  val cb = CheckBox(this).apply { text = "Auto-write letter when Subject changes"; isChecked = true }
+                  autoChk = cb; reg(cb)
+                  reg(btn("Auto-write letter now") { autoWrite(false) })
+              }
+
+              private fun autoWrite(quiet: Boolean) {
+                  val subj = fields["subject"]!!.text.toString().trim()
+                  if (subj.isEmpty()) { if (!quiet) toast("Write the Subject first"); return }
+                  val m = LetterWriter.write(subj)
+                  programmatic = true
+                  m.forEach { (k, v) -> fields[k]?.setText(v) }
+                  programmatic = false
+                  bEdited = false
+                  if (!quiet) toast("Letter text written from Subject. You can edit it.")
+              }
+
               private fun addField(key: String, label: String, kind: String) {
-                  root.addView(TextView(this).apply { text = label; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(6), 0, 0) })
+                  reg(TextView(this).apply { text = label; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(6), 0, 0) })
                   val e = EditText(this)
                   e.inputType = when (kind) {
                       "n" -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                      "p" -> InputType.TYPE_CLASS_PHONE
                       "m" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                       else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                   }
-                  fields[key] = e; root.addView(e)
+                  if (Regex("b[1-5]").matches(key)) {
+                      e.addTextChangedListener(object : TextWatcher {
+                          override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                          override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                          override fun afterTextChanged(s: Editable?) { if (!programmatic) bEdited = true }
+                      })
+                  }
+                  if (key == "subject") {
+                      e.setOnFocusChangeListener { _, has ->
+                          if (!has && autoChk?.isChecked == true && !bEdited && mode == 0) autoWrite(true)
+                      }
+                  }
+                  fields[key] = e; reg(e)
               }
 
               private fun imgBtn(label: String, file: String) = btn(label) {
@@ -420,76 +684,97 @@ jobs:
               // ---------- draft & history ----------
               private fun draftJson(): JSONObject {
                   val f = JSONObject(); fields.forEach { (k, v) -> f.put(k, v.text.toString()) }
-                  return JSONObject().put("f", f)
+                  return JSONObject().put("f", f).put("m", mode).put("e", bEdited)
               }
 
               private fun applyJson(j: JSONObject) {
                   val f = j.getJSONObject("f")
-                  fields.forEach { (k, v) -> v.setText(f.optString(k, "")) }
+                  programmatic = true
+                  fields.forEach { (k, v) -> if (f.has(k)) v.setText(f.optString(k, "")) }
+                  programmatic = false
+                  bEdited = j.optBoolean("e", true)
+                  setMode(j.optInt("m", 0))
               }
 
               private fun setDefaults() {
                   val d = mapOf(
-                      "co" to "Accurate Land Survey", "sub" to "Digital Topographical Survey Bill", "top" to "130",
-                      "date" to today(), "done" to today(), "cur" to "BDT",
+                      "co" to "Accurate Land Survey", "tag" to "Difference Minimum, Accuracy Maximum",
+                      "coAddr" to "317 East Nakhalpara, Tejgaon, Dhaka-1215, Bangladesh.",
+                      "coEmail" to "weaccurate@gmail.com", "coWeb" to "www.accurate.com.bd", "top" to "130",
+                      "sub" to "Digital Topographical Survey Bill", "date" to today(), "done" to today(), "cur" to "BDT",
                       "subject" to "Digital Topographical Survey Bill", "work" to "Digital Topographical Survey",
-                      "b1" to "As per your requisition, the {co} team has successfully completed the {work} work at the following project location:",
-                      "b2" to "The assigned survey work was successfully completed on {done}, in accordance with the agreed requirements and specifications.",
-                      "b3" to "We are pleased to confirm that the survey work has been completed and the corresponding survey report has already been prepared and duly delivered to your representative.",
-                      "b4" to "We kindly request you to arrange payment of the above-mentioned amount against the completed {work} work.",
-                      "b5" to "Thank you for your kind cooperation."
+                      "dear" to "Dear Sir,"
                   )
+                  programmatic = true
                   d.forEach { (k, v) -> fields[k]?.setText(v) }
+                  LetterWriter.write("Digital Topographical Survey Bill").forEach { (k, v) -> fields[k]?.setText(v) }
+                  programmatic = false
+                  bEdited = false
               }
 
               private fun loadDraft() {
-                  val s = prefs.getString("draft2", null)
-                  if (s != null) { try { applyJson(JSONObject(s)); return } catch (e: Exception) { } }
                   setDefaults()
+                  val s = prefs.getString("draft3", null) ?: prefs.getString("draft2", null)
+                  if (s != null) { try { applyJson(JSONObject(s)); return } catch (e: Exception) { } }
+                  setMode(0)
               }
 
               override fun onPause() {
                   super.onPause()
-                  prefs.edit().putString("draft2", draftJson().toString()).apply()
+                  prefs.edit().putString("draft3", draftJson().toString()).apply()
+              }
+
+              private fun bump(key: String) {
+                  val n = fields[key]!!.text.toString()
+                  val m = Regex("(\\d+)$").find(n) ?: return
+                  val v = m.value
+                  fields[key]!!.setText(n.substring(0, m.range.first) + (v.toLong() + 1).toString().padStart(v.length, '0'))
               }
 
               private fun newBill() {
-                  val n = fields["billNo"]!!.text.toString()
-                  val m = Regex("(\\d+)$").find(n)
-                  if (m != null) {
-                      val v = m.value; val nv = (v.toLong() + 1).toString().padStart(v.length, '0')
-                      fields["billNo"]!!.setText(n.substring(0, m.range.first) + nv)
+                  if (mode == 0) {
+                      bump("billNo")
+                      listOf("client", "clientAddr", "project", "attention", "ref", "location", "amount")
+                          .forEach { fields[it]?.setText("") }
+                      fields["date"]?.setText(today()); fields["done"]?.setText(today())
+                  } else {
+                      bump("cSl")
+                      listOf("cClient", "cProject")
+                          .plus((1..3).flatMap { r -> listOf("d", "f", "t", "p", "r", "a").map { "r$r$it" } })
+                          .forEach { fields[it]?.setText("") }
                   }
-                  listOf("client", "clientAddr", "project", "attention", "ref", "location", "amount")
-                      .forEach { fields[it]?.setText("") }
-                  fields["date"]?.setText(today()); fields["done"]?.setText(today())
               }
+
+              private fun hKey(f: JSONObject, m: Int) =
+                  if (m == 0) f.optString("billNo") + "|" + f.optString("client") + "|" + f.optString("date")
+                  else "c|" + f.optString("cSl") + "|" + f.optString("cName") + "|" + f.optString("r1d")
 
               private fun saveHistory() {
                   val cur = draftJson()
-                  val key = collect().let { it["billNo"] + "|" + it["client"] + "|" + it["date"] }
-                  val old = JSONArray(prefs.getString("hist2", "[]"))
+                  val key = hKey(cur.getJSONObject("f"), mode)
+                  val old = JSONArray(prefs.getString("hist3", "[]"))
                   val nw = JSONArray()
                   for (i in 0 until old.length()) {
-                      val f = old.getJSONObject(i).getJSONObject("f")
-                      if (f.optString("billNo") + "|" + f.optString("client") + "|" + f.optString("date") != key) nw.put(old.getJSONObject(i))
+                      val e = old.getJSONObject(i)
+                      if (hKey(e.getJSONObject("f"), e.optInt("m", 0)) != key) nw.put(e)
                   }
                   nw.put(cur)
-                  prefs.edit().putString("hist2", nw.toString()).apply()
+                  prefs.edit().putString("hist3", nw.toString()).apply()
               }
 
               private fun showHistory() {
-                  val h = JSONArray(prefs.getString("hist2", "[]"))
+                  val h = JSONArray(prefs.getString("hist3", "[]"))
                   if (h.length() == 0) { toast("No saved bills yet"); return }
                   val labels = Array(h.length()) { i ->
-                      val f = h.getJSONObject(h.length() - 1 - i).getJSONObject("f")
-                      "${f.optString("client")}  -  ${f.optString("amount")}  (${f.optString("date")})"
+                      val e = h.getJSONObject(h.length() - 1 - i); val f = e.getJSONObject("f")
+                      if (e.optInt("m", 0) == 0) "Letter - ${f.optString("client")} - ${f.optString("amount")} (${f.optString("date")})"
+                      else "Conveyance - ${f.optString("cName")} - ${money((1..3).sumOf { num(f.optString("r${it}a")) })}"
                   }
                   AlertDialog.Builder(this).setTitle("Saved bills").setItems(labels) { _, i ->
                       val idx = h.length() - 1 - i
                       AlertDialog.Builder(this).setItems(arrayOf("Open / Edit", "Delete")) { _, a ->
                           if (a == 0) applyJson(h.getJSONObject(idx))
-                          else { h.remove(idx); prefs.edit().putString("hist2", h.toString()).apply(); toast("Deleted") }
+                          else { h.remove(idx); prefs.edit().putString("hist3", h.toString()).apply(); toast("Deleted") }
                       }.show()
                   }.show()
               }
@@ -554,10 +839,14 @@ jobs:
               }
 
               // ---------- render / export ----------
+              private fun drawCur(c: Canvas, f: Map<String, String>) {
+                  if (mode == 0) BillRenderer.draw(c, this, f) else ConvRenderer.draw(c, this, f)
+              }
+
               private fun renderBitmap(f: Map<String, String>): Bitmap {
                   val b = Bitmap.createBitmap(BillRenderer.W * 2, BillRenderer.H * 2, Bitmap.Config.ARGB_8888)
                   val c = Canvas(b); c.scale(2f, 2f)
-                  BillRenderer.draw(c, this, f)
+                  drawCur(c, f)
                   return b
               }
 
@@ -570,7 +859,8 @@ jobs:
               }
 
               private fun fileBase(f: Map<String, String>): String {
-                  val s = "Bill_" + (f["billNo"] ?: "") + "_" + (f["client"] ?: "")
+                  val s = if (mode == 0) "Bill_" + (f["billNo"] ?: "") + "_" + (f["client"] ?: "")
+                  else "Conveyance_" + (f["cSl"] ?: "") + "_" + (f["cName"] ?: "")
                   return s.replace(Regex("[^A-Za-z0-9_\\-]"), "_").take(60)
               }
 
@@ -590,7 +880,7 @@ jobs:
                   try {
                       val f = collect(); val doc = PdfDocument()
                       val pg = doc.startPage(PdfDocument.PageInfo.Builder(BillRenderer.W, BillRenderer.H, 1).create())
-                      BillRenderer.draw(pg.canvas, this, f)
+                      drawCur(pg.canvas, f)
                       doc.finishPage(pg)
                       save(fileBase(f) + ".pdf", "application/pdf", true) { o -> doc.writeTo(o) }
                       doc.close(); saveHistory()
